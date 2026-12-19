@@ -87,8 +87,13 @@ class Grade:
     def pos(self, s: float) -> float:
         return float(np.interp(s, self.t, np.arange(len(self.t))))
 
-    def encaixar(self, s: float, divisao: int = 4) -> float:
-        return self.seg(round(self.pos(s) * divisao) / divisao)
+    def encaixar(self, s: float, divisao: int = 4, tolerancia: float = 0.035) -> float:
+        """Puxa para a subdivisão mais próxima só se já estiver a até `tolerancia` s dela.
+
+        Assim um erro do detector de batida (andamento errado, gravação ao vivo oscilando)
+        não arrasta as notas para fora do lugar: longe da grade, fica o tempo original."""
+        g = self.seg(round(self.pos(s) * divisao) / divisao)
+        return g if abs(g - s) <= tolerancia else s
 
     @property
     def bpm(self) -> float:
@@ -123,7 +128,7 @@ def limpar(notas, grade: Grade, nome: str, monofonico: bool, max_vozes: int = 4)
         if not lo <= p <= hi:
             continue
         s2 = grade.encaixar(s)
-        e2 = max(grade.encaixar(e), s2 + grade.passo / 4)
+        e2 = max(grade.encaixar(e), s2 + 0.07)
         if e2 - s2 < 0.07:
             continue
         saida.append([s2, e2, p, a])
@@ -316,8 +321,10 @@ def tocar(pm: pretty_midi.PrettyMIDI, mid: pathlib.Path, wav: pathlib.Path, dura
 
 
 def desvio_golpes(render: pathlib.Path, stems) -> tuple[float, float]:
-    """Mediana (s) da distância de cada golpe tocado ao golpe mais próximo do original, e % a até 40 ms."""
-    inst = sum(carregar(stems[k]) for k in ("drums", "bass", "guitar", "piano", "other"))
+    """Mediana (s) da distância de cada golpe tocado ao golpe mais próximo do original, e % a até 40 ms.
+
+    A referência inclui a voz, porque o MIDI toca a melodia dela como guia."""
+    inst = sum(carregar(stems[k]) for k in ("drums", "bass", "guitar", "piano", "other", "vocals"))
     oi = librosa.onset.onset_detect(y=inst, sr=22050, units="time")
     orr = librosa.onset.onset_detect(y=carregar(render), sr=22050, units="time")
     if len(oi) == 0 or len(orr) == 0:

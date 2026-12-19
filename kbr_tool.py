@@ -117,7 +117,7 @@ def main():
         verse_start_sec=v_start_sec,
         verse_end_sec=v_end_sec,
         audio_start_sec=start_sec,
-        align_first_verse_zero=True,
+        align_first_verse_zero=False,  # o áudio começa em start_sec: medir a letra a partir dele
         offset_sec=args.offset,
         time_scale=time_scale
     )
