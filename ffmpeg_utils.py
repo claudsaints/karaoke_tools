@@ -37,3 +37,15 @@ def get_ffmpeg_path() -> str:
     except Exception:
         pass
     return "ffmpeg"
+
+
+def get_audio_duration(path) -> float:
+    """Duração em segundos, lida do cabeçalho pelo ffmpeg (sem decodificar o áudio)."""
+    import re
+    import subprocess
+    r = subprocess.run([get_ffmpeg_path(), "-hide_banner", "-i", str(path)], capture_output=True, text=True,
+                       encoding="utf-8", errors="ignore")
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr)
+    if not m:
+        raise RuntimeError(f"Não consegui ler a duração de {path}")
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))

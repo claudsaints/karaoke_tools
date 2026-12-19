@@ -97,11 +97,21 @@ def search_lrclib(title: str, artist: str = "") -> list[dict]:
 
     return results
 
-def fetch_lrc_lrclib(title: str, artist: str = "", out_path: pathlib.Path = None) -> tuple[str, list[dict]]:
-    """Search lrclib.net and return (raw_lrc_text, parsed_entries)."""
+def fetch_lrc_lrclib(title: str, artist: str = "", out_path: pathlib.Path = None,
+                     duration: float = None) -> tuple[str, list[dict]]:
+    """Search lrclib.net and return (raw_lrc_text, parsed_entries).
+    duration: duração do áudio baixado; escolhe a letra sincronizada de duração mais próxima
+    (versões ao vivo/estúdio/clipe têm tempos diferentes)."""
     results = search_lrclib(title, artist)
     if not results:
         raise FileNotFoundError(f"Nenhuma letra sincronizada encontrada para '{title}' no lrclib.net")
+
+    if duration:
+        results = sorted(results, key=lambda it: abs((it.get("duration") or 1e9) - duration))
+        melhor = next((it for it in results if it.get("syncedLyrics")), None)
+        if melhor and abs((melhor.get("duration") or 1e9) - duration) > 3:
+            print(f"[!] Aviso: letra do lrclib tem {melhor.get('duration')} s e o áudio {duration:.0f} s; "
+                  "confira a sincronia (use --offset).")
 
     for item in results:
         synced = item.get("syncedLyrics")

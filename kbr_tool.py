@@ -34,6 +34,7 @@ def main():
     parser.add_argument("--offset", type=float, default=0.0, help="Offset manual da letra em segundos")
     parser.add_argument("--vocal-mode", choices=["none", "demucs", "audio_separator", "aggressive", "standard"], default="none", help="Modo de remoção de vocais")
     parser.add_argument("--anti-copyright", choices=["none", "pitch_up", "pitch_down", "stage_reverb", "lofi_warmth", "nightcore", "midi_synth"], default="none", help="Efeito anti-copyright exclusivo")
+    parser.add_argument("--id", default=None, help="Id da música (padrão: título normalizado + _01)")
     parser.add_argument("--output-dir", default="music/generated_output", help="Diretório de saída")
     parser.add_argument("--gui", action="store_true", help="Abrir interface gráfica")
 
@@ -47,7 +48,7 @@ def main():
     out_dir = pathlib.Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    song_id = f"{slugify(args.title)}_01"
+    song_id = args.id or f"{slugify(args.title)}_01"
     start_sec = time_to_seconds(args.start)
     end_sec = time_to_seconds(args.end)
     v_start_sec = time_to_seconds(args.v_start) if args.v_start else start_sec
@@ -102,7 +103,10 @@ def main():
     # 5. Buscar letra no lrclib.net
     print("[*] Buscando letra no lrclib.net...")
     try:
-        raw_lrc, parsed_lyrics = fetch_lrc_lrclib(title=args.title, artist=args.artist)
+        from ffmpeg_utils import get_audio_duration
+        dur_original = get_audio_duration(source_audio)
+        raw_lrc, parsed_lyrics = fetch_lrc_lrclib(title=args.title, artist=args.artist,
+                                                  out_path=out_dir / f"{song_id}.lrc", duration=dur_original)
     except Exception as e:
         print(f"[!] Aviso: Não foi possível obter letra no lrclib: {e}")
         parsed_lyrics = []
