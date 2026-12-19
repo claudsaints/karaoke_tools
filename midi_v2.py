@@ -1,13 +1,14 @@
 """MIDI v2: refaz o instrumental de um trecho de música com instrumentos virtuais.
 
 Duas versões para comparar de ouvido:
-  A (transcricao): separa os instrumentos (Demucs 6 faixas), transcreve cada um (Basic Pitch),
+  A (transcricao, PADRÃO — escolhida de ouvido em 19/12): separa os instrumentos (Demucs 6 faixas), transcreve cada um (Basic Pitch),
                    limpa e encaixa na batida, e toca com a SoundFont.
-  B (arranjo):     detecta os acordes e a batida e toca um arranjo novo no estilo escolhido.
+  B (arranjo, opcional --com-arranjo): detecta os acordes e a batida e toca um arranjo novo no estilo escolhido.
 
 Roda no ambiente C:/Users/claud/kbr_env/venv (Python 3.12; Basic Pitch não roda no 3.14):
-  C:/Users/claud/kbr_env/venv/Scripts/python.exe midi_v2.py --entrada X.mp3 --inicio 26 --duracao 24 \
-      --id asa_branca_01 --estilo forro
+  .../python.exe midi_v2.py --lote                      (tudo de music/generated_output)
+  .../python.exe midi_v2.py --lote --so asa_branca_01    (só algumas)
+  .../python.exe midi_v2.py --entrada X.mp3 --inicio 26 --duracao 24 --id asa_branca_01 --estilo forro
 """
 from __future__ import annotations
 
@@ -357,40 +358,113 @@ def para_mp3(wav: pathlib.Path) -> pathlib.Path:
 
 
 # ---------------------------------------------------------------- principal
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--entrada", required=True, type=pathlib.Path)
-    ap.add_argument("--inicio", type=float, default=0.0)
-    ap.add_argument("--duracao", type=float, required=True)
-    ap.add_argument("--id", required=True)
-    ap.add_argument("--estilo", choices=sorted(ESTILOS), default="pop")
-    ap.add_argument("--saida", type=pathlib.Path, default=pathlib.Path("music/midi_v2"))
-    a = ap.parse_args()
+def achar_inicio(original: pathlib.Path, corte: pathlib.Path) -> tuple[float, float, float]:
+    """Onde o trecho do jogo começa no áudio original (por cromagrama, que resiste a tirar a voz).
+    Devolve (início em s, duração do trecho em s, semelhança 0-1)."""
+    sr, hop = 22050, 256
+    o, _ = librosa.load(str(original), sr=sr, mono=True)
+    c, _ = librosa.load(str(corte), sr=sr, mono=True)
+    co = librosa.feature.chroma_cqt(y=o, sr=sr, hop_length=hop)
+    cc = librosa.feature.chroma_cqt(y=c, sr=sr, hop_length=hop)
+    n = cc.shape[1]
+    nc = np.linalg.norm(cc)
+    melhor = (-1.0, 0)
+    for i in range(0, max(1, co.shape[1] - n), 4):
+        janela = co[:, i:i + n]
+        sim = float(np.sum(janela * cc) / (np.linalg.norm(janela) * nc + 1e-9))
+        if sim > melhor[0]:
+            melhor = (sim, i)
+    return melhor[1] * hop / sr, len(c) / sr, melhor[0]
 
-    pasta = a.saida / a.id
+
+def estilo_do_genero(genero: str) -> str:
+    g = genero.upper()
+    if "FORRO" in g or "PISEIRO" in g:
+        return "forro"
+    if "FUNK" in g or "RAP" in g or "TRAP" in g:
+        return "funk"
+    if "ROCK" in g:
+        return "rock"
+    return "pop"
+
+
+def processar(entrada: pathlib.Path, inicio: float, duracao: float, id_: str, estilo: str,
+              saida: pathlib.Path, com_arranjo: bool = False) -> dict:
+    pasta = saida / id_
     pasta.mkdir(parents=True, exist_ok=True)
     trecho = pasta / "trecho.wav"
-    cortar(a.entrada, a.inicio, a.duracao, trecho)
+    cortar(entrada, inicio, duracao, trecho)
     stems = separar(trecho, pasta / "stems")
-    grade = achar_batida(stems, a.duracao)
+    grade = achar_batida(stems, duracao)
 
-    pm_a = versao_transcricao(stems, grade, a.estilo, a.duracao)
-    guia = next((i for i in pm_a.instruments if i.name == "guia"), None)
-    tocar_alinhado(pm_a, pasta / "A_transcricao.mid", pasta / "A_transcricao.wav", stems, a.duracao)
-    pm_b, acordes = versao_arranjo(stems, grade, a.estilo, a.duracao, guia)
-    tocar_alinhado(pm_b, pasta / "B_arranjo.mid", pasta / "B_arranjo.wav", stems, a.duracao)
-
+    pm_a = versao_transcricao(stems, grade, estilo, duracao)
+    tocar_alinhado(pm_a, pasta / f"{id_}_midi.mid", pasta / f"{id_}_midi.wav", stems, duracao)
     relatorio = {
-        "id": a.id, "estilo": a.estilo, "bpm": round(grade.bpm, 1),
-        "acordes": [NOMES[r] + ("m" if m else "") for r, m in acordes],
-        "A_transcricao": medir(pasta / "A_transcricao.wav", stems),
-        "B_arranjo": medir(pasta / "B_arranjo.wav", stems),
-        "notas_A": {i.name: len(i.notes) for i in pm_a.instruments},
+        "id": id_, "estilo": estilo, "inicio": round(inicio, 2), "duracao": round(duracao, 2), "bpm": round(grade.bpm, 1),
+        "medidas": medir(pasta / f"{id_}_midi.wav", stems),
+        "notas": {i.name: len(i.notes) for i in pm_a.instruments},
     }
-    for nome in ("A_transcricao", "B_arranjo"):
-        para_mp3(pasta / f"{nome}.wav")
+    para_mp3(pasta / f"{id_}_midi.wav")
+    if com_arranjo:
+        guia = next((i for i in pm_a.instruments if i.name == "guia"), None)
+        pm_b, acordes = versao_arranjo(stems, grade, estilo, duracao, guia)
+        tocar_alinhado(pm_b, pasta / f"{id_}_arranjo.mid", pasta / f"{id_}_arranjo.wav", stems, duracao)
+        para_mp3(pasta / f"{id_}_arranjo.wav")
+        relatorio["arranjo"] = {"acordes": [NOMES[r] + ("m" if m else "") for r, m in acordes],
+                                "medidas": medir(pasta / f"{id_}_arranjo.wav", stems)}
     (pasta / "relatorio.json").write_text(json.dumps(relatorio, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(json.dumps(relatorio, ensure_ascii=False))
+    return relatorio
+
+
+def lote(pasta_kbr: pathlib.Path, saida: pathlib.Path, so: list[str] | None, refazer: bool) -> None:
+    """Todas as músicas de music/generated_output que têm <id>_original.mp3 e o corte <id>.mp3.
+    Estilo: pelo Genre do <id>.lua; exceções em music/estilos.json ({"asa_branca_01": "forro"})."""
+    excecoes_p = pasta_kbr.parent / "estilos.json"
+    excecoes = json.loads(excecoes_p.read_text(encoding="utf-8")) if excecoes_p.exists() else {}
+    for original in sorted(pasta_kbr.glob("*_original.mp3")):
+        id_ = original.name[: -len("_original.mp3")]
+        corte = pasta_kbr / f"{id_}.mp3"
+        if not corte.exists() or (so and id_ not in so):
+            continue
+        if not refazer and (saida / id_ / f"{id_}_midi.mp3").exists():
+            print(f"{id_}: já feito (use --refazer)")
+            continue
+        lua = pasta_kbr / f"{id_}.lua"
+        genero = ""
+        if lua.exists():
+            import re
+            m = re.search(r'Genre\s*=\s*"([^"]*)"', lua.read_text(encoding="utf-8"))
+            genero = m.group(1) if m else ""
+        estilo = excecoes.get(id_) or estilo_do_genero(genero)
+        inicio, duracao, sim = achar_inicio(original, corte)
+        if sim < 0.9:
+            print(f"{id_}: corte não encontrado no original (semelhança {sim:.2f}), pulei")
+            continue
+        r = processar(original, inicio, duracao, id_, estilo, saida)
+        print(f"{id_}: {estilo}, {r['bpm']} BPM, acordes {r['medidas']['acordes_iguais']}, "
+              f"golpes no tempo {r['medidas']['golpes_no_tempo']}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--lote", action="store_true", help="processa music/generated_output inteiro")
+    ap.add_argument("--so", nargs="*", help="no lote, só estes ids")
+    ap.add_argument("--refazer", action="store_true", help="no lote, refaz o que já existe")
+    ap.add_argument("--entrada", type=pathlib.Path)
+    ap.add_argument("--inicio", type=float, default=0.0)
+    ap.add_argument("--duracao", type=float)
+    ap.add_argument("--id")
+    ap.add_argument("--estilo", choices=sorted(ESTILOS), default="pop")
+    ap.add_argument("--com-arranjo", action="store_true", help="gera também a versão B (arranjo por acordes)")
+    ap.add_argument("--saida", type=pathlib.Path, default=pathlib.Path("music/midi_v2"))
+    a = ap.parse_args()
+    if a.lote:
+        lote(pathlib.Path("music/generated_output"), a.saida, a.so, a.refazer)
+        return
+    if not (a.entrada and a.duracao and a.id):
+        ap.error("informe --entrada, --duracao e --id (ou use --lote)")
+    r = processar(a.entrada, a.inicio, a.duracao, a.id, a.estilo, a.saida, a.com_arranjo)
+    print(json.dumps(r, ensure_ascii=False))
 
 
 if __name__ == "__main__":
