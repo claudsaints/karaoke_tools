@@ -38,7 +38,7 @@ FEITOS = {"eu_te_seguro_01", "tubaroes_01", "ignora_01", "cadeira_cativa_01", "p
           "p_do_pecado_01", "jetski_01", "ah_jesus_01", "posso_ate_nao_te_dar_flores_01"}
 RUIM_NO_TITULO = re.compile(r"karaok|cover|playback|instrumental|lyric|letra|8d|slowed|speed|remix|reaç|reac|tutorial|aula|cifra", re.I)
 PALAVROES = ["porra", "caralho", "foda", "puta", "merda", "buceta", "cu ", "piroca", "pau no", "viado", "cacete", "arrombad"]
-ESPERA_ENTRE_DOWNLOADS = 20
+ESPERA_ENTRE_DOWNLOADS = 60
 ESPERA_BLOQUEIO = 600
 
 
