@@ -34,6 +34,7 @@ def main():
     parser.add_argument("--offset", type=float, default=0.0, help="Offset manual da letra em segundos")
     parser.add_argument("--vocal-mode", choices=["none", "demucs", "audio_separator", "aggressive", "standard"], default="none", help="Modo de remoção de vocais")
     parser.add_argument("--anti-copyright", choices=["none", "pitch_up", "pitch_down", "stage_reverb", "lofi_warmth", "nightcore", "midi_synth"], default="none", help="Efeito anti-copyright exclusivo")
+    parser.add_argument("--folga", type=float, default=5.0, help="Segundos a mais de áudio depois de --end, para notas esticadas no fim da frase (a letra continua até --end/--v-end)")
     parser.add_argument("--id", default=None, help="Id da música (padrão: título normalizado + _01)")
     parser.add_argument("--output-dir", default="music/generated_output", help="Diretório de saída")
     parser.add_argument("--gui", action="store_true", help="Abrir interface gráfica")
@@ -53,6 +54,7 @@ def main():
     end_sec = time_to_seconds(args.end)
     v_start_sec = time_to_seconds(args.v_start) if args.v_start else start_sec
     v_end_sec = time_to_seconds(args.v_end) if args.v_end else end_sec
+    end_sec += max(0.0, args.folga)  # folga só no áudio e na duração
 
     print(f"[*] Processando: {args.title} - {args.artist}")
 
