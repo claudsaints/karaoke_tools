@@ -14,6 +14,7 @@ para depois, numa sessão curta com o Claude.
 Uso (dentro de kbr_system, com o Python do kbr_env):
   python lote_curadoria.py --curadoria ../musicas/curadoria/2026-12.json \
       --registro ../musicas/lote/script.json --pular ../musicas/lote/A.json ../musicas/lote/B.json
+  Em paralelo (um registro por terminal): --parte 1/2 --registro ../musicas/lote/script_p1.json --pular ... script.json
 """
 from __future__ import annotations
 
@@ -136,10 +137,10 @@ def processar(m: dict) -> dict:
     if not all(p.exists() for p in arquivos):
         try:
             baixar(m)
+            time.sleep(ESPERA_ENTRE_DOWNLOADS)  # só o YouTube precisa de pausa
         except Bloqueado:
             log(f"  YouTube bloqueado; tentando {m['id']} no SoundCloud")
             baixar(m, achar_soundcloud(m["titulo"], m["artista"]))
-        time.sleep(ESPERA_ENTRE_DOWNLOADS)
     lua_path = arquivos[2]
     if not lua_path.exists() or len(linhas_da_letra(lua_path.read_text(encoding="utf-8"))) < 2:
         reg["motivo"] = "sem letra sincronizada no lrclib"
@@ -154,10 +155,10 @@ def processar(m: dict) -> dict:
         reg["status"], reg["motivo"] = "ouvir", "palavrão na letra do trecho: " + ", ".join(sobra)
     elif m["genero"] not in GENEROS_DO_JOGO:
         reg["status"], reg["motivo"] = "ouvir", f"gênero {m['genero']} não existe no jogo"
-    elif (reg["acordes"] or 0) >= 0.85 and golpes >= 70:
+    elif (reg["acordes"] or 0) >= 0.84 and golpes >= 80:
         reg["status"] = "pronta"
     else:
-        reg["status"], reg["motivo"] = "ouvir", "abaixo do controle (acordes ≥ 0,85 e golpes ≥ 70%)"
+        reg["status"], reg["motivo"] = "ouvir", "abaixo do controle (acordes ≥ 0,84 e golpes ≥ 80%)"
     return reg
 
 
@@ -167,6 +168,7 @@ def main() -> None:
     ap.add_argument("--registro", type=pathlib.Path, required=True)
     ap.add_argument("--pular", type=pathlib.Path, nargs="*", default=[], help="registros de lotes anteriores")
     ap.add_argument("--so", nargs="*", help="só estes ids")
+    ap.add_argument("--parte", default="1/1", help="i/n: pega só a parte i de n da fila (para rodar n terminais ao mesmo tempo)")
     a = ap.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -179,7 +181,9 @@ def main() -> None:
             feitos |= {r["id"] for r in json.loads(p.read_text(encoding="utf-8"))}
     fila = [m for m in musicas if m["id"] not in feitos and m.get("adequacao") != "descartar"
             and (not a.so or m["id"] in a.so)]
-    log(f"{len(fila)} músicas na fila")
+    i, n_partes = (int(x) for x in a.parte.split("/"))
+    fila = fila[i - 1::n_partes]
+    log(f"{len(fila)} músicas na fila (parte {a.parte})")
 
     bloqueios = 0
     for n, m in enumerate(fila, 1):

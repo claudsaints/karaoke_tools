@@ -13,6 +13,7 @@ Roda no ambiente C:/Users/claud/kbr_env/venv (Python 3.12; Basic Pitch não roda
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import pathlib
 import subprocess
@@ -80,6 +81,7 @@ class Grade:
         depois = np.arange(batidas[-1] + passo, duracao + 2 * passo, passo)
         self.t = np.concatenate([antes, batidas, depois])
         self.passo = passo
+        self.tol = 0.035  # até quantos segundos da grade uma nota é puxada para ela
 
     def seg(self, pos: float) -> float:
         return float(np.interp(pos, np.arange(len(self.t)), self.t))
@@ -87,13 +89,13 @@ class Grade:
     def pos(self, s: float) -> float:
         return float(np.interp(s, self.t, np.arange(len(self.t))))
 
-    def encaixar(self, s: float, divisao: int = 4, tolerancia: float = 0.035) -> float:
+    def encaixar(self, s: float, divisao: int = 4, tolerancia: float | None = None) -> float:
         """Puxa para a subdivisão mais próxima só se já estiver a até `tolerancia` s dela.
 
         Assim um erro do detector de batida (andamento errado, gravação ao vivo oscilando)
         não arrasta as notas para fora do lugar: longe da grade, fica o tempo original."""
         g = self.seg(round(self.pos(s) * divisao) / divisao)
-        return g if abs(g - s) <= tolerancia else s
+        return g if abs(g - s) <= (self.tol if tolerancia is None else tolerancia) else s
 
     @property
     def bpm(self) -> float:
@@ -107,6 +109,7 @@ def achar_batida(stems: dict[str, pathlib.Path], duracao: float) -> Grade:
 
 
 # ---------------------------------------------------------------- versão A: transcrição
+@functools.lru_cache(maxsize=16)
 def transcrever(stem: pathlib.Path, nome: str) -> list[tuple[float, float, int, float]]:
     from basic_pitch import ICASSP_2022_MODEL_PATH
     from basic_pitch.inference import predict
@@ -395,6 +398,39 @@ def estilo_do_genero(genero: str) -> str:
     return "pop"
 
 
+# Versões disputadas: (encaixe na grade em s, encaixar nos ataques do original, de quais instrumentos tirar
+# notas curtas sem ataque no original: None = nenhum, "todos" ou um conjunto de nomes)
+VERSOES = ((0.035, False, None), (0.0, False, None), (0.07, False, None), (0.0, True, None),
+           (0.0, True, {"guia", "outros", "bateria"}), (0.0, True, "todos"))
+PERDA_ACORDES = 0.015  # quanto a semelhança de acordes pode cair para uma versão ganhar por ritmo
+
+
+def ataques_originais(stems) -> np.ndarray:
+    inst = sum(carregar(stems[k]) for k in ("drums", "bass", "guitar", "piano", "other", "vocals"))
+    return librosa.onset.onset_detect(y=inst, sr=22050, units="time")
+
+
+def encaixar_nos_ataques(pm: pretty_midi.PrettyMIDI, ataques: np.ndarray, tirar,
+                         janela: float = 0.07) -> pretty_midi.PrettyMIDI:
+    """Puxa o início de cada nota para o ataque do original mais próximo (até `janela`).
+    Nos instrumentos de `tirar`, descarta notas curtas sem ataque por perto: em geral são erro da transcrição."""
+    if len(ataques) == 0:
+        return pm
+    for inst in pm.instruments:
+        corta = tirar == "todos" or (tirar is not None and inst.name in tirar)
+        novas = []
+        for n in inst.notes:
+            a = ataques[np.argmin(np.abs(ataques - n.start))]
+            if abs(a - n.start) <= janela:
+                d = a - n.start
+                n.start, n.end = a, max(a + 0.05, n.end + d)
+            elif corta and n.end - n.start < 0.4:
+                continue
+            novas.append(n)
+        inst.notes = novas
+    return pm
+
+
 def processar(entrada: pathlib.Path, inicio: float, duracao: float, id_: str, estilo: str,
               saida: pathlib.Path, com_arranjo: bool = False) -> dict:
     pasta = saida / id_
@@ -404,11 +440,32 @@ def processar(entrada: pathlib.Path, inicio: float, duracao: float, id_: str, es
     stems = separar(trecho, pasta / "stems")
     grade = achar_batida(stems, duracao)
 
-    pm_a = versao_transcricao(stems, grade, estilo, duracao)
-    tocar_alinhado(pm_a, pasta / f"{id_}_midi.mid", pasta / f"{id_}_midi.wav", stems, duracao)
+    # Melhor de 3: mesmo material transcrito (cache), encaixe na batida diferente; fica a que medir melhor.
+    feitas = []
+    ataques = ataques_originais(stems)
+    for k, (tol, nos_ataques, tirar) in enumerate(VERSOES):
+        grade.tol = tol
+        pm = versao_transcricao(stems, grade, estilo, duracao)
+        if nos_ataques:
+            pm = encaixar_nos_ataques(pm, ataques, tirar)
+        mid, wav = pasta / f"_v{k}.mid", pasta / f"_v{k}.wav"
+        tocar_alinhado(pm, mid, wav, stems, duracao)
+        med = medir(wav, stems)
+        feitas.append((k, pm, med))
+    # ganha a de mais golpes no tempo entre as que quase não perdem acordes para a melhor em acordes
+    teto = max(med["acordes_iguais"] for _, _, med in feitas)
+    kb, pm_a, med_a = max((f for f in feitas if f[2]["acordes_iguais"] >= teto - PERDA_ACORDES),
+                          key=lambda f: (int(f[2]["golpes_no_tempo"].rstrip("%")), f[2]["acordes_iguais"]))
+    for k in range(len(VERSOES)):
+        for ext in (".mid", ".wav"):
+            f = pasta / f"_v{k}{ext}"
+            if k == kb:
+                f.replace(pasta / f"{id_}_midi{ext}")
+            else:
+                f.unlink(missing_ok=True)
     relatorio = {
         "id": id_, "estilo": estilo, "inicio": round(inicio, 2), "duracao": round(duracao, 2), "bpm": round(grade.bpm, 1),
-        "medidas": medir(pasta / f"{id_}_midi.wav", stems),
+        "versao": kb, "medidas": med_a,
         "notas": {i.name: len(i.notes) for i in pm_a.instruments},
     }
     para_mp3(pasta / f"{id_}_midi.wav")
