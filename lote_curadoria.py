@@ -74,8 +74,22 @@ def achar_video(titulo: str, artista: str) -> str:
     return f"https://www.youtube.com/watch?v={cands[0]['id']}"
 
 
-def baixar(m: dict) -> None:
-    url = m.get("url") or achar_video(m["titulo"], m["artista"])
+def achar_soundcloud(titulo: str, artista: str) -> str:
+    """Alternativa quando o YouTube bloqueia: primeiro resultado do SoundCloud com o título no nome."""
+    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "extract_flat": "in_playlist"}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        res = ydl.extract_info(f"scsearch10:{artista} {titulo}", download=False)
+    t = norm(titulo)
+    for e in res.get("entries", []):
+        nome = e.get("title", "") or ""
+        dur = e.get("duration") or 0
+        if t in norm(nome) and (not dur or 90 <= dur <= 420) and not RUIM_NO_TITULO.search(nome):
+            return e.get("url") or e.get("webpage_url")
+    raise RuntimeError("não achei no SoundCloud")
+
+
+def baixar(m: dict, url: str | None = None) -> None:
+    url = url or m.get("url") or achar_video(m["titulo"], m["artista"])
     cmd = [PY, "kbr_tool.py", "--url", url, "--id", m["id"], "--title", m["titulo"], "--artist", m["artista"],
            "--genre", m["genero"], "--start", m["inicio"], "--end", m["fim"],
            "--vocal-mode", "none", "--anti-copyright", "none"]
@@ -120,7 +134,11 @@ def processar(m: dict) -> dict:
            "lua": str(SAIDA_KBR / f"{m['id']}.lua").replace("\\", "/"), "conferir": bool(m.get("conferir"))}
     arquivos = [SAIDA_KBR / f"{m['id']}{s}" for s in ("_original.mp3", ".mp3", ".lua")]
     if not all(p.exists() for p in arquivos):
-        baixar(m)
+        try:
+            baixar(m)
+        except Bloqueado:
+            log(f"  YouTube bloqueado; tentando {m['id']} no SoundCloud")
+            baixar(m, achar_soundcloud(m["titulo"], m["artista"]))
         time.sleep(ESPERA_ENTRE_DOWNLOADS)
     lua_path = arquivos[2]
     if not lua_path.exists() or len(linhas_da_letra(lua_path.read_text(encoding="utf-8"))) < 2:
@@ -150,6 +168,8 @@ def main() -> None:
     ap.add_argument("--pular", type=pathlib.Path, nargs="*", default=[], help="registros de lotes anteriores")
     ap.add_argument("--so", nargs="*", help="só estes ids")
     a = ap.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     musicas = json.loads(a.curadoria.read_text(encoding="utf-8"))["musicas"]
     registro = json.loads(a.registro.read_text(encoding="utf-8")) if a.registro.exists() else []
