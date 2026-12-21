@@ -37,7 +37,7 @@ PY = sys.executable
 GENEROS_DO_JOGO = {"ROCK", "MPB", "MPB/BOSSA", "MPB/REGGAE", "SERTANEJO", "RAP/TRAP/FUNK", "POP", "SAMBA", "FORRO", "FORRO/PISEIRO"}
 FEITOS = {"eu_te_seguro_01", "tubaroes_01", "ignora_01", "cadeira_cativa_01", "peao_todo_tatuado_01", "morena_01",
           "p_do_pecado_01", "jetski_01", "ah_jesus_01", "posso_ate_nao_te_dar_flores_01"}
-RUIM_NO_TITULO = re.compile(r"karaok|cover|playback|instrumental|lyric|letra|8d|slowed|speed|remix|reaç|reac|tutorial|aula|cifra", re.I)
+RUIM_NO_TITULO = re.compile(r"karaok|cover|playback|instrumental|lyric|letra|8d|slowed|speed|remix|reaç|reac|tutorial|aula|cifra|par[oó]dia|bootleg|mashup|vers[aã]o funk|vers[aã]o pagode|bregadeira|ac[uú]stico|amplugad|medley|\bvs\b|\bdj\b", re.I)
 PALAVROES = ["porra", "caralho", "foda", "puta", "merda", "buceta", "cu ", "piroca", "pau no", "viado", "cacete", "arrombad"]
 ESPERA_ENTRE_DOWNLOADS = 60
 ESPERA_BLOQUEIO = 600

@@ -1,6 +1,7 @@
 import json, pathlib, shutil, subprocess, sys
 base = pathlib.Path(r"C:/Users/claud/OneDrive/Desktop/karaoke_br/kbr_system")
-ids = ["eu_te_seguro_01","tubaroes_01","ignora_01","cadeira_cativa_01","peao_todo_tatuado_01","morena_01","p_do_pecado_01","jetski_01"]
+"""Refaz o MIDI de músicas já cortadas com +5 s no fim. Uso: python refazer_com_folga.py id1 id2 ..."""
+ids = sys.argv[1:]
 for i in ids:
     d = base/"music/midi_v2"/i
     r = json.loads((d/"relatorio.json").read_text(encoding="utf-8"))
