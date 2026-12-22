@@ -98,6 +98,8 @@ def baixar(m: dict, url: str | None = None) -> None:
     saida = (r.stdout or "") + (r.stderr or "")
     if "not a bot" in saida.lower() or "sign in to confirm" in saida.lower():
         raise Bloqueado("YouTube pediu confirmação de robô")
+    if "http error 403" in saida.lower() and "soundcloud" not in url:
+        raise Bloqueado("YouTube recusou o download (403)")  # processar() tenta o SoundCloud
     if r.returncode != 0:
         raise RuntimeError("kbr_tool falhou: " + saida.strip().splitlines()[-1][:160] if saida.strip() else "kbr_tool falhou")
 
