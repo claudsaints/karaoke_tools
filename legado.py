@@ -41,10 +41,11 @@ ESPERA_ENTRE_DOWNLOADS = 60
 def entrada_do_catalogo(fonte: str, id_: str) -> dict:
     i = fonte.index(f'["{id_}"]')
     bloco = fonte[i: fonte.index("IconId", i)]
-    campo = lambda k: re.search(rf'{k} = "([^"]*)"', bloco).group(1)
-    letras = [(float(t), x) for t, x in re.findall(r'tempo = ([\d.]+), texto = "([^"]*)"', bloco) if x.strip()]
+    campo = lambda k: re.search(rf'{k}\s*=\s*"([^"]*)"', bloco).group(1)
+    letras = [(float(t), x) for t, x in re.findall(r'tempo\s*=\s*([\d.]+),\s*texto\s*=\s*"([^"]*)"', bloco)
+              if re.search(r"\w", x)]  # sem as linhas vazias e "..."
     return {"titulo": campo("Title"), "artista": campo("Artist"), "genero": campo("Genre"),
-            "duracao": float(re.search(r"Duration = ([\d.]+)", bloco).group(1)), "letras": letras}
+            "duracao": float(re.search(r"Duration\s*=\s*([\d.]+)", bloco).group(1)), "letras": letras}
 
 
 def baixar(m: dict, destino: pathlib.Path) -> str:
