@@ -95,6 +95,23 @@ def search_lrclib(title: str, artist: str = "") -> list[dict]:
         except Exception:
             pass
 
+    # Sem letra sincronizada: tenta só o primeiro artista ("X e Y", "X, Y", "X & Y")
+    # e o título sem parênteses ("(Ao Vivo)", "(Tu)")
+    if not any(it.get("syncedLyrics") for it in results):
+        primeiro = re.split(r"\s+e\s+|,|\s+&\s+|\s+feat\.?\s+", artist or "")[0].strip()
+        curto = re.sub(r"\s*\(.*?\)", "", title or "").strip()
+        for t, a in ((title, primeiro), (curto, primeiro), (curto, artist)):
+            if (t, a) == (title, artist) or not t:
+                continue
+            try:
+                resp = requests.get(url, params={"q": f"{a} {t}".strip()}, headers=HEADERS, timeout=8)
+                data = resp.json() if resp.status_code == 200 else []
+            except Exception:
+                data = []
+            if isinstance(data, list) and any(it.get("syncedLyrics") for it in data):
+                results.extend(data)
+                break
+
     return results
 
 def fetch_lrc_lrclib(title: str, artist: str = "", out_path: pathlib.Path = None,
